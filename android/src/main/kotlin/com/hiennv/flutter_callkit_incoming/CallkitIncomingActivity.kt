@@ -8,7 +8,6 @@
 package com.hiennv.flutter_callkit_incoming
 
 import android.app.Activity
-import android.app.KeyguardManager
 import android.app.NotificationManager
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -364,15 +363,17 @@ class CallkitIncomingActivity : Activity() {
             TransparentActivity.getIntent(this, CallkitConstants.ACTION_CALL_ACCEPT, data)
         startActivity(acceptIntent)
 
-        dismissKeyguard()
+        // Fyren fork: dropped the dismissKeyguard() call that used to run here.
+        // KeyguardManager.requestDismissKeyguard() is not pure occlusion — on a
+        // SECURE keyguard it raises the real credential bouncer (fingerprint/
+        // PIN), per the official docs: "If the Keyguard is secure ... this
+        // will bring up the UI so the user can enter their credentials."
+        // onCreate() above already establishes occlusion via
+        // setShowWhenLocked(true)/setTurnScreenOn(true), which alone is
+        // sufficient to show/answer a call over a secure lock screen without
+        // requiring authentication. Calling requestDismissKeyguard() on top of
+        // that was forcing an unnecessary, unwanted real-unlock prompt.
         finish()
-    }
-
-    private fun dismissKeyguard() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val keyguardManager = getSystemService(Context.KEYGUARD_SERVICE) as KeyguardManager
-            keyguardManager.requestDismissKeyguard(this, null)
-        }
     }
 
     private fun onDeclineClick() {
