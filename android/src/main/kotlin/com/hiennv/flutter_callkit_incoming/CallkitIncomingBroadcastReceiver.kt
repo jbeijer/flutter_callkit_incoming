@@ -107,9 +107,17 @@ class CallkitIncomingBroadcastReceiver : BroadcastReceiver() {
             }
     }
 
-    // Get notification manager dynamically to handle plugin lifecycle properly
-    private fun getCallkitNotificationManager(): CallkitNotificationManager? {
-        return FlutterCallkitIncomingPlugin.getInstance()?.getCallkitNotificationManager()
+    // Get notification manager dynamically to handle plugin lifecycle properly.
+    //
+    // FIX (Fyren fork, 2026-07-09): previously `FlutterCallkitIncomingPlugin.getInstance()
+    // ?.getCallkitNotificationManager()`, which silently resolves to null (via the `?.`
+    // safe-call) whenever no Flutter engine happens to be attached at the moment this
+    // broadcast is processed — turning `clearIncomingNotification()` calls below into
+    // no-ops with no error surfaced anywhere. This receiver always has a real [context]
+    // from the broadcast Intent itself, so hand it to `ensureNotificationManager`, which
+    // self-heals the manager instance instead of depending on an engine ever attaching.
+    private fun getCallkitNotificationManager(context: Context): CallkitNotificationManager {
+        return FlutterCallkitIncomingPlugin.ensureNotificationManager(context)
     }
 
     @SuppressLint("MissingPermission")
@@ -184,7 +192,7 @@ class CallkitIncomingBroadcastReceiver : BroadcastReceiver() {
                         val intent = CallkitIncomingActivity.getIntent(context, data)
                         context.startActivity(intent)
                     } else {
-                        getCallkitNotificationManager()?.showIncomingNotification(data)
+                        getCallkitNotificationManager(context).showIncomingNotification(data)
                         sendEventFlutter(CallkitConstants.ACTION_CALL_INCOMING, data)
                         addCall(context, incomingData)
                     }
@@ -231,7 +239,7 @@ class CallkitIncomingBroadcastReceiver : BroadcastReceiver() {
                     driveTelecomConnection(context, data, CallkitConstants.ACTION_CALL_DECLINE)
                     FlutterCallkitIncomingPlugin.notifyEventCallbacks(CallkitEventCallback.CallEvent.DECLINE, data)
                     // clear notification
-                    getCallkitNotificationManager()?.clearIncomingNotification(data, false)
+                    getCallkitNotificationManager(context).clearIncomingNotification(data, false)
                     sendEventFlutter(CallkitConstants.ACTION_CALL_DECLINE, data)
                     removeCall(context, Data.fromBundle(data))
                 } catch (error: Exception) {
@@ -244,7 +252,7 @@ class CallkitIncomingBroadcastReceiver : BroadcastReceiver() {
                     driveTelecomConnection(context, data, CallkitConstants.ACTION_CALL_ENDED)
                     FlutterCallkitIncomingPlugin.notifyEventCallbacks(CallkitEventCallback.CallEvent.END, data)
                     // clear notification and stop service
-                    getCallkitNotificationManager()?.clearIncomingNotification(data, false)
+                    getCallkitNotificationManager(context).clearIncomingNotification(data, false)
                     CallkitNotificationService.stopService(context)
                     sendEventFlutter(CallkitConstants.ACTION_CALL_ENDED, data)
                     removeCall(context, Data.fromBundle(data))
@@ -257,9 +265,9 @@ class CallkitIncomingBroadcastReceiver : BroadcastReceiver() {
                 try {
                     driveTelecomConnection(context, data, CallkitConstants.ACTION_CALL_TIMEOUT)
                     // clear notification and show miss notification
-                    val notificationManager = getCallkitNotificationManager()
-                    notificationManager?.clearIncomingNotification(data, false)
-                    notificationManager?.showMissCallNotification(data)
+                    val notificationManager = getCallkitNotificationManager(context)
+                    notificationManager.clearIncomingNotification(data, false)
+                    notificationManager.showMissCallNotification(data)
                     sendEventFlutter(CallkitConstants.ACTION_CALL_TIMEOUT, data)
                     removeCall(context, Data.fromBundle(data))
                 } catch (error: Exception) {
@@ -270,7 +278,7 @@ class CallkitIncomingBroadcastReceiver : BroadcastReceiver() {
             "${context.packageName}.${CallkitConstants.ACTION_CALL_CONNECTED}" -> {
                 try {
                     // update notification on going connected
-                    getCallkitNotificationManager()?.showOngoingCallNotification(data, true)
+                    getCallkitNotificationManager(context).showOngoingCallNotification(data, true)
                     sendEventFlutter(CallkitConstants.ACTION_CALL_CONNECTED, data)
                 } catch (error: Exception) {
                     Log.e(TAG, null, error)
@@ -279,7 +287,7 @@ class CallkitIncomingBroadcastReceiver : BroadcastReceiver() {
 
             "${context.packageName}.${CallkitConstants.ACTION_CALL_CALLBACK}" -> {
                 try {
-                    getCallkitNotificationManager()?.clearMissCallNotification(data)
+                    getCallkitNotificationManager(context).clearMissCallNotification(data)
                     sendEventFlutter(CallkitConstants.ACTION_CALL_CALLBACK, data)
                     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
                         val closeNotificationPanel = Intent(Intent.ACTION_CLOSE_SYSTEM_DIALOGS)

@@ -159,6 +159,40 @@ class FlutterCallkitIncomingPlugin : FlutterPlugin, MethodCallHandler, ActivityA
 
         }
 
+        /**
+         * Guarantees a non-null [CallkitNotificationManager], recreating it from [context] if
+         * it was nulled by [onDetachedFromEngine] — or was never created at all, e.g. a
+         * decline/cancel broadcast delivered to a process where no Flutter engine has attached
+         * yet.
+         *
+         * FIX (Fyren fork, 2026-07-09 — stuck-ringing bug, Nord 3 hardware test):
+         * [CallkitIncomingBroadcastReceiver] previously read
+         * `getInstance()?.getCallkitNotificationManager()` directly, which silently resolves to
+         * null in that situation via Kotlin's `?.` safe-call chain — so a decline/cancel
+         * broadcast's `clearIncomingNotification()` call became a complete no-op (no ringtone
+         * stop, no Activity finish, no notification cancel), with no error surfaced anywhere:
+         * the Dart method-channel call that triggered it still reports success regardless. The
+         * receiver always has a real [Context] from the broadcast Intent itself, independent of
+         * any Flutter engine — use it to self-heal instead of depending on an engine attach
+         * event that may never come.
+         */
+        fun ensureNotificationManager(context: Context): CallkitNotificationManager {
+            if (!::instance.isInitialized) {
+                instance = FlutterCallkitIncomingPlugin()
+            }
+            if (instance.callkitSoundPlayerManager == null) {
+                instance.callkitSoundPlayerManager = CallkitSoundPlayerManager(context)
+            }
+            if (instance.callkitNotificationManager == null) {
+                instance.callkitNotificationManager =
+                    CallkitNotificationManager(context, instance.callkitSoundPlayerManager)
+            }
+            if (instance.context == null) {
+                instance.context = context
+            }
+            return instance.callkitNotificationManager!!
+        }
+
     }
 
     /// The MethodChannel that will the communication between Flutter and native Android
